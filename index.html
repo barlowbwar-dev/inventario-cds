@@ -49,8 +49,8 @@
   <h1>Inventario de CDs</h1>
   <p>Escaneá el código de barras del disco.</p>
 
-  <input id="pin" type="password"
-         placeholder="Clave de acceso (la configuraremos después)">
+<input id="pin" type="password"
+       placeholder="Ingresá tu clave de acceso">
 
   <button id="iniciar" onclick="iniciarCamara()">
     Abrir cámara
@@ -60,7 +60,7 @@
   <div id="estado">Esperando para escanear</div>
 
   <script>
-    const ENDPOINT = "PEGAREMOS_AQUI_LA_URL_DE_GOOGLE";
+    const ENDPOINT = "https://script.google.com/macros/s/AKfycbzF-2xTGJ2EgRhX2FM_ej10x1ahG4ee-PE-_ZIctc3Uv4huFjkWRtrxi4bCIRdQGsfojQ/exec";
     let scanner;
     let ocupado = false;
     let ultimoCodigo = "";
