@@ -1,0 +1,167 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventario de CDs</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 500px;
+      margin: 25px auto;
+      padding: 18px;
+      background: #f3f3f3;
+      color: #222;
+      text-align: center;
+    }
+    h1 { font-size: 25px; }
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 14px;
+      margin: 8px 0;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+    input { border: 1px solid #ccc; }
+    button {
+      border: 0;
+      background: #222;
+      color: white;
+      cursor: pointer;
+    }
+    #reader {
+      width: 100%;
+      margin-top: 20px;
+    }
+    #estado {
+      background: white;
+      padding: 15px;
+      border-radius: 8px;
+      margin-top: 18px;
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+<body>
+  <h1>Inventario de CDs</h1>
+  <p>Escaneá el código de barras del disco.</p>
+
+  <input id="pin" type="password"
+         placeholder="Clave de acceso (la configuraremos después)">
+
+  <button id="iniciar" onclick="iniciarCamara()">
+    Abrir cámara
+  </button>
+
+  <div id="reader"></div>
+  <div id="estado">Esperando para escanear</div>
+
+  <script>
+    const ENDPOINT = "PEGAREMOS_AQUI_LA_URL_DE_GOOGLE";
+    let scanner;
+    let ocupado = false;
+    let ultimoCodigo = "";
+    let ultimoTiempo = 0;
+
+    function estado(mensaje) {
+      document.getElementById("estado").textContent = mensaje;
+    }
+
+    async function iniciarCamara() {
+      try {
+        if (!scanner) {
+          scanner = new Html5Qrcode("reader");
+        }
+
+        const camaras = await Html5Qrcode.getCameras();
+
+        if (!camaras.length) {
+          throw new Error("No se encontró una cámara.");
+        }
+
+        const trasera = camaras.find(c =>
+          /back|rear|environment|trasera/i.test(c.label)
+        ) || camaras[camaras.length - 1];
+
+        await scanner.start(
+          trasera.id,
+          {
+            fps: 10,
+            qrbox: { width: 280, height: 120 },
+            formatsToSupport: [
+              Html5QrcodeSupportedFormats.EAN_13,
+              Html5QrcodeSupportedFormats.EAN_8,
+              Html5QrcodeSupportedFormats.UPC_A,
+              Html5QrcodeSupportedFormats.UPC_E
+            ]
+          },
+          registrar,
+          () => {}
+        );
+
+        estado("Cámara activa. Apuntá al código de barras.");
+      } catch (error) {
+        estado("No se pudo abrir la cámara: " + error.message);
+      }
+    }
+
+    function registrar(codigo) {
+      const ahora = Date.now();
+
+      if (ocupado ||
+          (codigo === ultimoCodigo && ahora - ultimoTiempo < 3000)) {
+        return;
+      }
+
+      const pin = document.getElementById("pin").value.trim();
+
+      if (!pin) {
+        estado("Ingresá la clave de acceso.");
+        return;
+      }
+
+      ocupado = true;
+      ultimoCodigo = codigo;
+      ultimoTiempo = ahora;
+
+      estado("Registrando código " + codigo + "...");
+
+      const callback = "respuesta_" + ahora;
+      const script = document.createElement("script");
+
+      window[callback] = function(data) {
+        estado(data.error
+          ? "Error: " + data.error
+          : "¡Registrado! " + data.resultado +
+            " · Cantidad: " + data.cantidad +
+            " · EAN: " + codigo);
+
+        delete window[callback];
+        script.remove();
+
+        setTimeout(() => {
+          ocupado = false;
+        }, 1800);
+      };
+
+      script.onerror = function() {
+        estado("No se pudo conectar con Google Sheets.");
+        delete window[callback];
+        script.remove();
+        ocupado = false;
+      };
+
+      const url = new URL(ENDPOINT);
+      url.searchParams.set("ean", codigo);
+      url.searchParams.set("pin", pin);
+      url.searchParams.set("callback", callback);
+
+      script.src = url.toString();
+      document.body.appendChild(script);
+    }
+  </script>
+</body>
+</html>
