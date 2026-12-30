@@ -1,12 +1,11 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inventario de CDs</title>
-
   <script src="https://unpkg.com/html5-qrcode"></script>
-
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -17,9 +16,7 @@
       color: #222;
       text-align: center;
     }
-
     h1 { font-size: 25px; }
-
     input, button {
       box-sizing: border-box;
       width: 100%;
@@ -28,328 +25,49 @@
       border-radius: 8px;
       font-size: 16px;
     }
-
     input { border: 1px solid #ccc; }
-
     button {
       border: 0;
       background: #222;
       color: white;
       cursor: pointer;
     }
-
-    button:disabled {
-      background: #888;
-      cursor: wait;
-    }
-
     #reader {
       width: 100%;
       margin-top: 20px;
     }
-
     #estado {
       background: white;
       padding: 15px;
       border-radius: 8px;
       margin-top: 18px;
       overflow-wrap: anywhere;
-      line-height: 1.5;
-    }
-
-    #catalogoEstado {
-      background: white;
-      padding: 12px;
-      border-radius: 8px;
-      margin-top: 12px;
-      font-size: 14px;
-      line-height: 1.5;
     }
   </style>
 </head>
-
 <body>
-
   <h1>Inventario de CDs</h1>
-
   <p>Escaneá el código de barras del disco.</p>
 
-  <input
-    id="pin"
-    type="password"
-    placeholder="Ingresá tu clave de acceso"
-  >
-
-  <button id="actualizar" onclick="actualizarCatalogo()">
-    Descargar / actualizar catálogo
-  </button>
-
-  <div id="catalogoEstado">
-    Catálogo todavía no descargado.
-  </div>
+<input id="pin" type="password"
+       placeholder="Ingresá tu clave de acceso">
 
   <button id="iniciar" onclick="iniciarCamara()">
     Abrir cámara
   </button>
 
   <div id="reader"></div>
-
-  <div id="estado">
-    Listo para escanear.
-  </div>
-
-  <script>
-    const ENDPOINT =
-      "https://script.google.com/macros/s/AKfycbzF-2xTGJ2EgRhX2FM_ej10x1ahG4ee-PE-_ZIctc3Uv4huFjkWRtrxi4bCIRdQGsfojQ/exec";
-
-    const DB_NOMBRE = "InventarioCDs";
-    const DB_VERSION = 1;
-    const DB_TABLA = "catalogo";
-
+  <div id="estado">Listo para escanear.</div>
+   <script>
+    const ENDPOINT = "https://script.google.com/macros/s/AKfycbzF-2xTGJ2EgRhX2FM_ej10x1ahG4ee-PE-_ZIctc3Uv4huFjkWRtrxi4bCIRdQGsfojQ/exec";
     let scanner;
     let ocupado = false;
     let ultimoCodigo = "";
     let ultimoTiempo = 0;
-    let contadorCallback = 0;
-
-    // --------------------------------------------------------
-    // ESTADOS
-    // --------------------------------------------------------
 
     function estado(mensaje) {
       document.getElementById("estado").textContent = mensaje;
     }
-
-    function estadoCatalogo(mensaje) {
-      document.getElementById("catalogoEstado").textContent = mensaje;
-    }
-
-    function obtenerPIN() {
-      return document.getElementById("pin").value.trim();
-    }
-
-
-    // --------------------------------------------------------
-    // BASE DE DATOS LOCAL DEL CELULAR
-    // --------------------------------------------------------
-
-    function abrirBaseDatos() {
-      return new Promise((resolve, reject) => {
-        const solicitud = indexedDB.open(DB_NOMBRE, DB_VERSION);
-
-        solicitud.onupgradeneeded = function(evento) {
-          const db = evento.target.result;
-
-          if (!db.objectStoreNames.contains(DB_TABLA)) {
-            db.createObjectStore(DB_TABLA, {
-              keyPath: "ean"
-            });
-          }
-        };
-
-        solicitud.onsuccess = function() {
-          resolve(solicitud.result);
-        };
-
-        solicitud.onerror = function() {
-          reject(solicitud.error);
-        };
-      });
-    }
-
-
-    // --------------------------------------------------------
-    // BUSCAR UN EAN EN EL CATÁLOGO LOCAL
-    // --------------------------------------------------------
-
-    async function buscarLocal(ean) {
-      const db = await abrirBaseDatos();
-
-      return new Promise((resolve, reject) => {
-        const transaccion = db.transaction(DB_TABLA, "readonly");
-        const tabla = transaccion.objectStore(DB_TABLA);
-        const solicitud = tabla.get(ean);
-
-        solicitud.onsuccess = function() {
-          resolve(solicitud.result || null);
-        };
-
-        solicitud.onerror = function() {
-          reject(solicitud.error);
-        };
-
-        transaccion.oncomplete = function() {
-          db.close();
-        };
-      });
-    }
-
-
-    // --------------------------------------------------------
-    // GUARDAR UNA PÁGINA DEL CATÁLOGO
-    // --------------------------------------------------------
-
-    async function guardarRegistros(registros) {
-      const db = await abrirBaseDatos();
-
-      return new Promise((resolve, reject) => {
-        const transaccion = db.transaction(DB_TABLA, "readwrite");
-        const tabla = transaccion.objectStore(DB_TABLA);
-
-        registros.forEach(registro => {
-          tabla.put(registro);
-        });
-
-        transaccion.oncomplete = function() {
-          db.close();
-          resolve();
-        };
-
-        transaccion.onerror = function() {
-          db.close();
-          reject(transaccion.error);
-        };
-
-        transaccion.onabort = function() {
-          db.close();
-          reject(transaccion.error);
-        };
-      });
-    }
-
-
-    // --------------------------------------------------------
-    // CONSULTAR AL SERVIDOR MEDIANTE JSONP
-    // --------------------------------------------------------
-
-    function consultarServidor(parametros) {
-      return new Promise((resolve, reject) => {
-        const callback =
-          "respuestaCatalogo_" + Date.now() + "_" + (++contadorCallback);
-
-        const script = document.createElement("script");
-        const url = new URL(ENDPOINT);
-
-        Object.entries(parametros).forEach(([clave, valor]) => {
-          url.searchParams.set(clave, valor);
-        });
-
-        url.searchParams.set("callback", callback);
-
-        let terminado = false;
-
-        const limpiar = function() {
-          delete window[callback];
-          script.remove();
-        };
-
-        const timeout = setTimeout(() => {
-          if (terminado) return;
-
-          terminado = true;
-          limpiar();
-
-          reject(new Error("Tiempo de espera agotado."));
-        }, 30000);
-
-        window[callback] = function(data) {
-          if (terminado) return;
-
-          terminado = true;
-          clearTimeout(timeout);
-          limpiar();
-
-          if (data && data.error) {
-            reject(new Error(data.error));
-          } else {
-            resolve(data);
-          }
-        };
-
-        script.onerror = function() {
-          if (terminado) return;
-
-          terminado = true;
-          clearTimeout(timeout);
-          limpiar();
-
-          reject(new Error("No se pudo conectar con Google Sheets."));
-        };
-
-        script.src = url.toString();
-        document.body.appendChild(script);
-      });
-    }
-
-
-    // --------------------------------------------------------
-    // DESCARGAR TODO EL CATÁLOGO
-    // --------------------------------------------------------
-
-    async function actualizarCatalogo() {
-      const pin = obtenerPIN();
-
-      if (!pin) {
-        estadoCatalogo("Ingresá tu clave de acceso primero.");
-        return;
-      }
-
-      const boton = document.getElementById("actualizar");
-
-      boton.disabled = true;
-
-      try {
-        estadoCatalogo("Conectando con Google Sheets...");
-
-        let pagina = 0;
-        let totalPaginas = null;
-        let totalRegistros = 0;
-
-        while (totalPaginas === null || pagina < totalPaginas) {
-
-          estadoCatalogo(
-            "Descargando catálogo... Página " +
-            (pagina + 1) +
-            (totalPaginas ? " de " + totalPaginas : "")
-          );
-
-          const datos = await consultarServidor({
-            accion: "catalogo",
-            pin: pin,
-            pagina: pagina,
-            limite: 1000
-          });
-
-          if (totalPaginas === null) {
-            totalPaginas = datos.totalPaginas;
-          }
-
-          const registros = datos.registros || [];
-
-          await guardarRegistros(registros);
-
-          totalRegistros += registros.length;
-          pagina++;
-        }
-
-        estadoCatalogo(
-          "Catálogo actualizado correctamente. " +
-          totalRegistros.toLocaleString("es-AR") +
-          " códigos descargados."
-        );
-
-      } catch (error) {
-        estadoCatalogo("Error al descargar: " + error.message);
-
-      } finally {
-        boton.disabled = false;
-      }
-    }
-
-
-    // --------------------------------------------------------
-    // ABRIR CÁMARA
-    // --------------------------------------------------------
 
     async function iniciarCamara() {
       try {
@@ -384,28 +102,20 @@
         );
 
         estado("Cámara activa. Apuntá al código de barras.");
-
       } catch (error) {
         estado("No se pudo abrir la cámara: " + error.message);
       }
     }
 
-
-    // --------------------------------------------------------
-    // REGISTRAR ESCANEO
-    // --------------------------------------------------------
-
-    async function registrar(codigo) {
+    function registrar(codigo) {
       const ahora = Date.now();
 
-      if (
-        ocupado ||
-        (codigo === ultimoCodigo && ahora - ultimoTiempo < 3000)
-      ) {
+      if (ocupado ||
+          (codigo === ultimoCodigo && ahora - ultimoTiempo < 3000)) {
         return;
       }
 
-      const pin = obtenerPIN();
+      const pin = document.getElementById("pin").value.trim();
 
       if (!pin) {
         estado("Ingresá la clave de acceso.");
@@ -416,97 +126,41 @@
       ultimoCodigo = codigo;
       ultimoTiempo = ahora;
 
-      try {
-        estado("Buscando " + codigo + " en el catálogo local...");
+      estado("Registrando código " + codigo + "...");
 
-        const registro = await buscarLocal(codigo);
+      const callback = "respuesta_" + ahora;
+      const script = document.createElement("script");
 
-        if (registro) {
-          estado(
-            "Encontrado: " +
-            registro.artista +
-            " — " +
-            registro.album +
-            ". Registrando..."
-          );
-        } else {
-          estado(
-            "Código no encontrado en el catálogo local. Registrando..."
-          );
-        }
+      window[callback] = function(data) {
+        estado(data.error
+          ? "Error: " + data.error
+          : "¡Registrado! " + data.resultado +
+            " · Cantidad: " + data.cantidad +
+            " · EAN: " + codigo);
 
-        const datos = registro || {};
+        delete window[callback];
+        script.remove();
 
-        const resultado = await consultarServidor({
-          accion: "registrar",
-          ean: codigo,
-          pin: pin,
-          artista: datos.artista || "",
-          album: datos.album || "",
-          usd: datos.usd || "",
-          type: datos.type || "",
-          genero: datos.genero || "",
-          code: datos.code || ""
-        });
-
-        estado(
-          resultado.error
-            ? "Error: " + resultado.error
-            : "¡Registrado! " + resultado.resultado +
-              " · Cantidad: " + resultado.cantidad +
-              " · " + (registro
-                ? registro.artista + " — " + registro.album
-                : "No identificado en catálogo") +
-              " · EAN: " + codigo
-        );
-
-      } catch (error) {
-        estado("Error: " + error.message);
-
-      } finally {
         setTimeout(() => {
           ocupado = false;
         }, 1800);
-      }
+      };
+
+      script.onerror = function() {
+        estado("No se pudo conectar con Google Sheets.");
+        delete window[callback];
+        script.remove();
+        ocupado = false;
+      };
+
+      const url = new URL(ENDPOINT);
+      url.searchParams.set("ean", codigo);
+      url.searchParams.set("pin", pin);
+      url.searchParams.set("callback", callback);
+
+      script.src = url.toString();
+      document.body.appendChild(script);
     }
-
-
-    // --------------------------------------------------------
-    // ESTADO INICIAL
-    // --------------------------------------------------------
-
-    async function verificarCatalogoLocal() {
-      try {
-        const db = await abrirBaseDatos();
-
-        const transaccion = db.transaction(DB_TABLA, "readonly");
-        const tabla = transaccion.objectStore(DB_TABLA);
-        const solicitud = tabla.count();
-
-        solicitud.onsuccess = function() {
-          const cantidad = solicitud.result;
-
-          estadoCatalogo(
-            cantidad > 0
-              ? "Catálogo disponible en este celular: " +
-                cantidad.toLocaleString("es-AR") +
-                " códigos."
-              : "Catálogo todavía no descargado."
-          );
-        };
-
-        transaccion.oncomplete = function() {
-          db.close();
-        };
-
-      } catch (error) {
-        estadoCatalogo("No se pudo abrir el catálogo local.");
-      }
-    }
-
-    verificarCatalogoLocal();
-
   </script>
-
 </body>
 </html>
